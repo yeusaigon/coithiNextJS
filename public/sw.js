@@ -37,16 +37,13 @@ self.addEventListener('activate', event => {
 self.addEventListener('fetch', event => {
   const req = event.request;
   const url = new URL(req.url);
-  const isLocalDev = ['localhost', '127.0.0.1', '::1'].includes(url.hostname);
 
-  // Bỏ qua các API Firebase, Auth, Google APIs
-  if (req.method !== 'GET' || 
-      url.origin.includes('firestore.googleapis.com') || 
-      url.origin.includes('identitytoolkit.googleapis.com') || 
-      url.origin.includes('securetoken.googleapis.com') ||
-      url.origin.includes('googleapis.com')) {
+  // Chỉ xử lý GET request từ cùng domain (Bỏ qua API Firebase, Google, Cloudflare Insights, v.v.)
+  if (req.method !== 'GET' || url.origin !== self.location.origin) {
     return;
   }
+
+  const isLocalDev = ['localhost', '127.0.0.1', '::1'].includes(url.hostname);
 
   // Next dev dùng tên chunk ổn định, nên cache-first sẽ giữ UI cũ trên localhost.
   if (isLocalDev && url.pathname.startsWith('/_next/')) {
@@ -59,26 +56,28 @@ self.addEventListener('fetch', event => {
     event.respondWith(
       fetch(req)
         .then(networkRes => {
-          return caches.open(CACHE_NAME).then(cache => {
-            cache.put(req, networkRes.clone());
-            return networkRes;
-          });
+          if (networkRes && networkRes.ok) {
+            const resClone = networkRes.clone();
+            caches.open(CACHE_NAME).then(cache => cache.put(req, resClone));
+          }
+          return networkRes;
         })
         .catch(() => caches.match(req)) // Nếu mất mạng -> Fallback dùng bản cache gần nhất
     );
     return;
   }
 
-  // B. Next.js Static Assets (_next/static): Cache-First (Bởi vì Next.js build có hash trong tên tệp nên không bao giờ thay đổi nội dung)
+  // B. Next.js Static Assets (_next/static): Cache-First
   if (url.pathname.startsWith('/_next/static/')) {
     event.respondWith(
       caches.match(req).then(cachedRes => {
         if (cachedRes) return cachedRes;
         return fetch(req).then(networkRes => {
-          return caches.open(CACHE_NAME).then(cache => {
-            cache.put(req, networkRes.clone());
-            return networkRes;
-          });
+          if (networkRes && networkRes.ok) {
+            const resClone = networkRes.clone();
+            caches.open(CACHE_NAME).then(cache => cache.put(req, resClone));
+          }
+          return networkRes;
         });
       })
     );
@@ -89,11 +88,14 @@ self.addEventListener('fetch', event => {
   event.respondWith(
     caches.match(req).then(cachedRes => {
       const fetchPromise = fetch(req).then(networkRes => {
-        caches.open(CACHE_NAME).then(cache => cache.put(req, networkRes.clone()));
+        if (networkRes && networkRes.ok) {
+          const resClone = networkRes.clone();
+          caches.open(CACHE_NAME).then(cache => cache.put(req, resClone));
+        }
         return networkRes;
-      }).catch(() => {});
+      }).catch(() => null);
 
-      return cachedRes || fetchPromise;
+      return cachedRes || fetchPromise.then(res => res || fetch(req));
     })
   );
 });
