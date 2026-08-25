@@ -146,8 +146,8 @@ export default function IncomePage() {
     const q = query(collection(db, 'users', user.uid, 'schedules'), orderBy("examDate", "asc"));
     const unsubSchedules = onSnapshot(q, (snapshot) => {
       const fetchedSchedules = snapshot.docs.map(doc => ({
+        ...doc.data(),
         id: doc.id,
-        ...doc.data()
       } as Schedule));
       setSchedules(fetchedSchedules);
       setLoading(false);

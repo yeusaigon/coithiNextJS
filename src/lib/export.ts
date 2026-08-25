@@ -56,12 +56,18 @@ function formatUTC(date: Date, timeStr: string) {
   return d.toISOString().replace(/[-:]/g, '').split('.')[0] + 'Z';
 }
 
+function resolveTimeMap(schoolTimeMaps: any, currentUserSchool: string) {
+  if (!schoolTimeMaps) return {};
+  if (schoolTimeMaps[1] || schoolTimeMaps['1']) return schoolTimeMaps;
+  return schoolTimeMaps[currentUserSchool] || schoolTimeMaps.custom || {};
+}
+
 export function generateGoogleCalendarLink(
   schedule: Schedule, 
   schoolTimeMaps: any, 
   currentUserSchool: string
 ) {
-  const timeMap = schoolTimeMaps[currentUserSchool] || schoolTimeMaps.custom || {};
+  const timeMap = resolveTimeMap(schoolTimeMaps, currentUserSchool);
   let startStr = '07:00';
   let endStr = '09:00';
   
@@ -98,7 +104,7 @@ export function downloadSingleICS(
   currentUserSchool: string,
   showToast: (msg: string, type?: 'success' | 'error') => void
 ) {
-  const timeMap = schoolTimeMaps[currentUserSchool] || schoolTimeMaps.custom || {};
+  const timeMap = resolveTimeMap(schoolTimeMaps, currentUserSchool);
   let startStr = '07:00';
   let endStr = '09:00';
   
@@ -156,7 +162,7 @@ export function exportMonthToICS(
   ];
   
   data.forEach(s => {
-    const timeMap = schoolTimeMaps[currentUserSchool] || schoolTimeMaps.custom || {};
+    const timeMap = resolveTimeMap(schoolTimeMaps, currentUserSchool);
     let startStr = '07:00';
     let endStr = '09:00';
     

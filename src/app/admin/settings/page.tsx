@@ -129,8 +129,8 @@ export default function SettingsPage() {
     const q = query(collection(db, 'users', user.uid, 'schedules'), orderBy("examDate", "desc"));
     const unsub = onSnapshot(q, (snapshot) => {
       const items = snapshot.docs.map(doc => ({
+        ...doc.data(),
         id: doc.id,
-        ...doc.data()
       } as ScheduleItem));
       setSchedules(items);
       setLoading(false);

@@ -159,32 +159,19 @@ export default function DashboardPage() {
     const q = query(collection(db, 'users', user.uid, 'schedules'), orderBy("examDate", "desc"));
     const unsubscribe = onSnapshot(q, (snapshot) => {
       const fetchedSchedules = snapshot.docs.map(doc => ({ 
+        ...doc.data(), 
         id: doc.id, 
-        ...doc.data() 
       } as Schedule));
       setSchedules(fetchedSchedules);
       setLoading(false);
     });
 
-    // 3. Scroll listener for To Top button
-    const handleScroll = () => {
-      const container = document.getElementById('main-content-scroll');
-      if (container) {
-        setShowToTop(container.scrollTop > 300);
-      }
-    };
-    const scrollContainer = document.getElementById('main-content-scroll');
-    if (scrollContainer) {
-      scrollContainer.addEventListener('scroll', handleScroll);
-    }
-
-    return () => {
-      unsubscribe();
-      if (scrollContainer) {
-        scrollContainer.removeEventListener('scroll', handleScroll);
-      }
-    };
+    return () => unsubscribe();
   }, [user]);
+
+  const handleScroll = (e: React.UIEvent<HTMLElement>) => {
+    setShowToTop(e.currentTarget.scrollTop > 180);
+  };
 
   useEffect(() => {
     const handlePointerDown = (event: MouseEvent) => {
@@ -291,10 +278,17 @@ export default function DashboardPage() {
 
   // --- CRUD FUNCTIONS ---
 
+  const formatLocalDate = (d: Date) => {
+    const year = d.getFullYear();
+    const month = String(d.getMonth() + 1).padStart(2, '0');
+    const day = String(d.getDate()).padStart(2, '0');
+    return `${year}-${month}-${day}`;
+  };
+
   const handleOpenAddModal = () => {
     setScheduleId(null);
     setEntryMode('standard');
-    setExamDate(new Date().toISOString().split('T')[0]);
+    setExamDate(formatLocalDate(new Date()));
     setSubject('');
     setStartPeriod(1);
     setEndPeriod(5);
@@ -307,7 +301,7 @@ export default function DashboardPage() {
   const handleOpenEditModal = (s: Schedule) => {
     setScheduleId(s.id);
     const d = typeof s.examDate.toDate === 'function' ? s.examDate.toDate() : new Date(s.examDate);
-    setExamDate(d.toISOString().split('T')[0]);
+    setExamDate(formatLocalDate(d));
     setNote(s.note || '');
     
     if (s.type === 'session') {
@@ -332,8 +326,11 @@ export default function DashboardPage() {
       return;
     }
 
+    const [year, month, day] = examDate.split('-').map(Number);
+    const localExamDate = new Date(year, month - 1, day, 0, 0, 0, 0);
+
     const payload: Partial<Schedule> = {
-      examDate: Timestamp.fromDate(new Date(examDate)),
+      examDate: Timestamp.fromDate(localExamDate),
       note: note.trim()
     };
 
@@ -443,24 +440,30 @@ export default function DashboardPage() {
     setLoading(true);
 
     try {
-      const batch = writeBatch(db);
-      let deletedCount = 0;
       const now = new Date();
+      const idsToDelete: string[] = [];
 
       schedules.forEach(s => {
         if (getEndDateTime(s) >= now) {
           const d = typeof s.examDate.toDate === 'function' ? s.examDate.toDate() : new Date(s.examDate);
           const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
-          if (selectedMonths.includes(key)) {
-            batch.delete(doc(db, 'users', user.uid, 'schedules', s.id));
-            deletedCount++;
+          if (selectedMonths.includes(key) && s.id) {
+            idsToDelete.push(s.id);
           }
         }
       });
 
-      if (deletedCount > 0) {
-        await batch.commit();
-        showToast(`Đã xóa ${deletedCount} lịch thi sắp tới.`, 'success');
+      if (idsToDelete.length > 0) {
+        const chunkSize = 400;
+        for (let i = 0; i < idsToDelete.length; i += chunkSize) {
+          const chunk = idsToDelete.slice(i, i + chunkSize);
+          const batch = writeBatch(db);
+          chunk.forEach(id => {
+            batch.delete(doc(db, 'users', user.uid, 'schedules', id));
+          });
+          await batch.commit();
+        }
+        showToast(`Đã xóa ${idsToDelete.length} lịch thi sắp tới.`, 'success');
       } else {
         showToast("Không tìm thấy dữ liệu hợp lệ để xóa.", "error");
       }
@@ -587,9 +590,9 @@ export default function DashboardPage() {
 
   const handleConfirmImport = async () => {
     if (!user) return;
-    const batch = writeBatch(db);
     const colRef = collection(db, 'users', user.uid, 'schedules');
     let added = 0;
+    const itemsToSave: any[] = [];
 
     schedulesToImport.forEach(s => {
       const dateMillis = typeof s.examDate.toMillis === 'function' ? s.examDate.toMillis() : new Date(s.examDate).getTime();
@@ -598,8 +601,8 @@ export default function DashboardPage() {
         return ex.subject === s.subject && exMillis === dateMillis && ex.startPeriod === s.startPeriod;
       });
       if (!isDup) {
-        const docRef = doc(colRef);
-        batch.set(docRef, s);
+        const { id: _unusedId, ...saveData } = s;
+        itemsToSave.push(saveData);
         added++;
       }
     });
@@ -607,11 +610,27 @@ export default function DashboardPage() {
     setIsImportPreviewOpen(false);
     if (added > 0) {
       setLoading(true);
-      await batch.commit();
-      setLoading(false);
-      setImportCount(added);
-      setShowImportToast(true);
-      setTimeout(() => setShowImportToast(false), 4000);
+      try {
+        // Chunk batch writes to stay well below Firestore 500 ops limit
+        const chunkSize = 400;
+        for (let i = 0; i < itemsToSave.length; i += chunkSize) {
+          const chunk = itemsToSave.slice(i, i + chunkSize);
+          const batch = writeBatch(db);
+          chunk.forEach(item => {
+            const docRef = doc(colRef);
+            batch.set(docRef, item);
+          });
+          await batch.commit();
+        }
+        setImportCount(added);
+        setShowImportToast(true);
+        setTimeout(() => setShowImportToast(false), 4000);
+      } catch (err: any) {
+        console.error(err);
+        showToast("Lỗi khi lưu dữ liệu nhập", "error");
+      } finally {
+        setLoading(false);
+      }
     } else {
       showToast("Không có dữ liệu mới để thêm.", "info");
     }
@@ -820,7 +839,7 @@ export default function DashboardPage() {
       </header>
 
       {/* Main Content Area */}
-      <main id="main-content-scroll" className="dashboard-page flex-1 overflow-y-auto p-4 sm:p-6 lg:p-8 scroll-smooth bg-[#F2F2F7]">
+      <main id="main-content-scroll" onScroll={handleScroll} className="dashboard-page flex-1 overflow-y-auto p-4 sm:p-6 lg:p-8 scroll-smooth bg-[#F2F2F7]">
         <div className="max-w-6xl 2xl:max-w-7xl mx-auto space-y-6">
           
           {/* SKELETON LOADER */}
@@ -964,11 +983,12 @@ export default function DashboardPage() {
                           <div key={monthKey} className="space-y-2.5">
                             <h3 className="month-header">THÁNG {month} / {year}</h3>
                             <div className="ios-list-group">
-                              {group.map(s => {
+                              {group.map((s, idx) => {
+                                const itemKey = s.id || `schedule-${monthKey}-${idx}`;
                                 const { dateNum, monthNum, dayLabel, bgClass, textClass } = formatCardDate(s);
                                 return (
                                   <div 
-                                    key={s.id}
+                                    key={itemKey}
                                     className="ios-list-item flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4"
                                   >
                                     <div className="flex items-center gap-4 w-full sm:w-auto">
@@ -1053,17 +1073,20 @@ export default function DashboardPage() {
           )}
 
         </div>
-
-        {showToTop && (
-          <button 
-            onClick={handleScrollToTop}
-            className="fixed right-4 sm:right-8 bg-white/95 border border-slate-200/80 backdrop-blur-md text-slate-600 w-11 h-11 rounded-full shadow-sm flex items-center justify-center transition-all z-30 active:scale-95"
-            style={{ bottom: 'max(4.75rem, calc(env(safe-area-inset-bottom) + 4.75rem))' }}
-          >
-            <FiChevronUp className="w-5 h-5" />
-          </button>
-        )}
       </main>
+
+      {/* TO TOP BUTTON */}
+      {showToTop && (
+        <button 
+          type="button"
+          onClick={handleScrollToTop}
+          className="fixed bottom-6 right-6 sm:bottom-8 sm:right-8 bg-[#002147] hover:bg-[#002147]/95 text-white w-10 h-10 sm:w-12 sm:h-12 rounded-full shadow-lg shadow-[#002147]/30 flex items-center justify-center transition-all z-30 hover:-translate-y-1 active:scale-95 cursor-pointer"
+          title="Lên đầu trang"
+          aria-label="Lên đầu trang"
+        >
+          <FiChevronUp className="w-5 h-5 sm:w-6 sm:h-6" />
+        </button>
+      )}
 
       {/* MODAL: CREATE / EDIT SCHEDULE */}
       {isScheduleModalOpen && (
@@ -1086,18 +1109,20 @@ export default function DashboardPage() {
             
             <div className="px-6 pb-2">
               <div className="ios-segment-control">
-                <div 
+                <button 
+                  type="button"
                   onClick={() => setEntryMode('standard')}
                   className={`ios-segment-button ${entryMode === 'standard' ? 'active' : ''}`}
                 >
                   Theo Tiết
-                </div>
-                <div 
+                </button>
+                <button 
+                  type="button"
                   onClick={() => setEntryMode('priority')}
                   className={`ios-segment-button ${entryMode === 'priority' ? 'active' : ''}`}
                 >
                   Theo Buổi
-                </div>
+                </button>
               </div>
             </div>
 

@@ -136,8 +136,8 @@ export default function StatsPage() {
     const q = query(collection(db, 'users', user.uid, 'schedules'), orderBy("examDate", "desc"));
     const unsubscribe = onSnapshot(q, (snapshot) => {
       const fetchedSchedules = snapshot.docs.map(doc => ({
+        ...doc.data(),
         id: doc.id,
-        ...doc.data()
       } as Schedule));
       setSchedules(fetchedSchedules);
       setLoading(false);
@@ -466,7 +466,7 @@ export default function StatsPage() {
                                         new Date(prevSchedule.examDate.toDate ? prevSchedule.examDate.toDate() : prevSchedule.examDate).getDate() !== dateNum;
 
                                       return (
-                                        <div key={s.id} className="group relative flex items-stretch gap-2.5 sm:gap-4">
+                                        <div key={s.id || `history-${monthKey}-${index}`} className="group relative flex items-stretch gap-2.5 sm:gap-4">
 
                                           {/* Left Column: Date & Timeline */}
                                           <div className="relative w-10 sm:w-16 flex-shrink-0 flex flex-col items-center">
