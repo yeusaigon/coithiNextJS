@@ -4,6 +4,7 @@ import React, { createContext, useContext, useState, useEffect } from 'react';
 import { useRouter, usePathname } from 'next/navigation';
 import { useAuth } from '@/context/AuthContext';
 import Sidebar from '@/components/Sidebar';
+import AppInviteBanner from '@/components/AppInviteBanner';
 import { useDelayedBoolean } from '@/hooks/useDelayedBoolean';
 
 const SidebarContext = createContext<{
@@ -52,6 +53,7 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
         
         {/* Main Content Area */}
         <div className="flex-grow flex flex-col h-full overflow-hidden">
+          <AppInviteBanner variant="admin" />
           {children}
         </div>
       </div>

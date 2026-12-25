@@ -6,6 +6,7 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useAuth } from '@/context/AuthContext';
 import { FaCalendarDays, FaChartLine, FaFileExcel, FaGoogle } from 'react-icons/fa6';
+import AppInviteBanner from '@/components/AppInviteBanner';
 
 const highlights = [
   {
@@ -69,6 +70,7 @@ export default function LandingPage() {
       </header>
 
       <main>
+        <AppInviteBanner variant="public" />
         <section className="relative overflow-hidden">
           <div className="absolute inset-0 bg-[radial-gradient(circle_at_78%_18%,rgba(26,115,232,0.13),transparent_30%),linear-gradient(180deg,#ffffff_0%,#eef4ff_100%)]" />
 

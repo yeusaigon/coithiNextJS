@@ -9,6 +9,7 @@ import { auth, googleProvider } from '@/lib/firebase';
 import { useAuth } from '@/context/AuthContext';
 import Link from 'next/link';
 import { ArrowLeft } from 'lucide-react';
+import AppInviteBanner from '@/components/AppInviteBanner';
 
 export default function LoginPage() {
   const { user, loading } = useAuth();
@@ -60,6 +61,10 @@ export default function LoginPage() {
             <span>Trang chủ</span>
           </Link>
         </header>
+
+        <div className="-mx-5 sm:-mx-8">
+          <AppInviteBanner variant="public" />
+        </div>
 
         <section className="flex flex-1 items-center justify-center py-10">
           <div className="w-full max-w-[440px]">
